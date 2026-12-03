@@ -6,7 +6,7 @@ from thermo1d.boundary_conditions import BoundaryCondition, Dirichlet, Neumann, 
 
 
 @pytest.mark.parametrize(
-    "temperature", [100, 0, -20, -273.15], ids=["BC01", "BC02", "BC03", "BC18"],
+    "temperature", [373.15, 273.15, 253.15, 0.0], ids=["BC01", "BC02", "BC03", "BC18"],
 )
 def test_dirichlet_accepts_finite_temperatures(temperature: float) -> None:
     assert Dirichlet(temperature).temperature == temperature
@@ -19,8 +19,8 @@ def test_neumann_accepts_flux_in_both_directions_and_zero(heat_flux: float) -> N
 
 @pytest.mark.parametrize(
     ("ambient_temperature", "coefficient"),
-    [(20, 10), (-20, 10), (20, 0.001)],
-    ids=["BC11", "BC20", "BC28"],
+    [(293.15, 10), (253.15, 10), (293.15, 0.001), (273.15, 10), (0.0, 10)],
+    ids=["BC11", "BC20", "BC28", "ambient-at-zero-celsius", "absolute-zero"],
 )
 def test_robin_accepts_valid_parameters(
     ambient_temperature: float, coefficient: float,
@@ -36,20 +36,21 @@ def test_robin_accepts_valid_parameters(
     [
         pytest.param(Dirichlet, {}, "temperature", float("nan"), id="BC04"),
         pytest.param(Dirichlet, {}, "temperature", float("inf"), id="BC05"),
+        pytest.param(Dirichlet, {}, "temperature", -0.001, id="negative-kelvin"),
         pytest.param(Neumann, {}, "heat_flux", float("nan"), id="BC09"),
         pytest.param(Neumann, {}, "heat_flux", float("inf"), id="BC10"),
         pytest.param(
-            Robin, {"ambient_temperature": 20}, "heat_transfer_coefficient", 0, id="BC12",
+            Robin, {"ambient_temperature": 293.15}, "heat_transfer_coefficient", 0, id="BC12",
         ),
         pytest.param(
-            Robin, {"ambient_temperature": 20}, "heat_transfer_coefficient", -10, id="BC13",
+            Robin, {"ambient_temperature": 293.15}, "heat_transfer_coefficient", -10, id="BC13",
         ),
         pytest.param(
-            Robin, {"ambient_temperature": 20}, "heat_transfer_coefficient",
+            Robin, {"ambient_temperature": 293.15}, "heat_transfer_coefficient",
             float("nan"), id="BC14",
         ),
         pytest.param(
-            Robin, {"ambient_temperature": 20}, "heat_transfer_coefficient",
+            Robin, {"ambient_temperature": 293.15}, "heat_transfer_coefficient",
             float("inf"), id="BC15",
         ),
         pytest.param(
@@ -59,6 +60,10 @@ def test_robin_accepts_valid_parameters(
         pytest.param(
             Robin, {"heat_transfer_coefficient": 10}, "ambient_temperature",
             float("inf"), id="BC17",
+        ),
+        pytest.param(
+            Robin, {"heat_transfer_coefficient": 10}, "ambient_temperature",
+            -0.001, id="negative-ambient-kelvin",
         ),
     ],
 )
@@ -76,7 +81,7 @@ def test_boundary_conditions_reject_invalid_numbers(
         (Dirichlet, {}, "temperature"),
         (Neumann, {}, "heat_flux"),
         (Robin, {"heat_transfer_coefficient": 10}, "ambient_temperature"),
-        (Robin, {"ambient_temperature": 20}, "heat_transfer_coefficient"),
+        (Robin, {"ambient_temperature": 293.15}, "heat_transfer_coefficient"),
     ],
 )
 @pytest.mark.parametrize(
@@ -97,10 +102,10 @@ def test_boundary_fields_reject_wrong_types_and_negative_infinity(
 @pytest.mark.parametrize(
     ("condition", "field"),
     [
-        (Dirichlet(100), "temperature"),
+        (Dirichlet(373.15), "temperature"),
         (Neumann(300), "heat_flux"),
-        (Robin(20, 10), "ambient_temperature"),
-        (Robin(20, 10), "heat_transfer_coefficient"),
+        (Robin(293.15, 10), "ambient_temperature"),
+        (Robin(293.15, 10), "heat_transfer_coefficient"),
     ],
 )
 def test_boundary_conditions_are_immutable(
@@ -112,7 +117,7 @@ def test_boundary_conditions_are_immutable(
 
 @pytest.mark.parametrize(
     ("value", "expected"),
-    [(Dirichlet(100), True), (Neumann(300), True), (Robin(20, 10), True), (100, False)],
+    [(Dirichlet(373.15), True), (Neumann(300), True), (Robin(293.15, 10), True), (100, False)],
 )
 def test_boundary_condition_union_membership(value: object, expected: bool) -> None:
     assert isinstance(value, BoundaryCondition) is expected

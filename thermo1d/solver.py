@@ -16,11 +16,12 @@ def solve_steady_wall(
     """Рассчитать стационарный профиль температуры в однородной стенке.
 
     length — толщина стенки в м, conductivity — постоянная теплопроводность
-    в Вт/(м·К), t_left — температура при x = 0 в °C. Положительный heat_flux
+    в Вт/(м·К), t_left — абсолютная температура при x = 0 в K. Положительный heat_flux
     (Вт/м²) направлен вдоль оси x. Внутренние источники теплоты отсутствуют.
 
-    Возвращает (x, temperature) — два массива из n_points значений,
-    включая обе поверхности. При недопустимых параметрах выдаёт ValueError.
+    Возвращает (x, temperature) в м и K, включая обе поверхности.
+    Входная и выходная шкала температур изменена с °C на K.
+    При недопустимых параметрах или профиле ниже 0 K выдаёт ValueError.
     """
     parameters = {
         "length": length,
@@ -40,6 +41,8 @@ def solve_steady_wall(
         raise ValueError("length должен быть больше нуля")
     if conductivity <= 0:
         raise ValueError("conductivity должен быть больше нуля")
+    if t_left < 0:
+        raise ValueError("t_left не может быть ниже 0 K")
     if (
         isinstance(n_points, bool)
         or not isinstance(n_points, Integral)
@@ -49,4 +52,6 @@ def solve_steady_wall(
 
     x = np.linspace(0.0, float(length), num=int(n_points), dtype=np.float64)
     temperature = float(t_left) - (float(heat_flux) / float(conductivity)) * x
+    if np.any(temperature < 0):
+        raise ValueError("рассчитанная температура стенки ниже 0 K")
     return x, temperature

@@ -14,12 +14,14 @@ def _require_finite_real(value: float, name: str) -> None:
 
 @dataclass(frozen=True)
 class Dirichlet:
-    """Заданная температура поверхности `temperature` в °C."""
+    """Заданная абсолютная температура поверхности `temperature` в K."""
 
     temperature: float
 
     def __post_init__(self) -> None:
         _require_finite_real(self.temperature, "temperature")
+        if self.temperature < 0:
+            raise ValueError("temperature не может быть ниже 0 K")
 
 
 @dataclass(frozen=True)
@@ -37,11 +39,11 @@ class Neumann:
 
 @dataclass(frozen=True)
 class Robin:
-    """Теплоотдача между поверхностью и окружающей средой.
+    """Конвективная теплоотдача между поверхностью и окружающей средой.
 
-    `ambient_temperature` задаётся в °C, `heat_transfer_coefficient` — в Вт/(м²·К).
-    Знак потока вдоль оси x зависит от ориентации поверхности и учитывается
-    решателем.
+    `ambient_temperature` задаётся в K, `heat_transfer_coefficient` — в Вт/(м²·К).
+    Решатель учитывает направление внешней нормали при определении знака
+    потока вдоль оси x.
     """
 
     ambient_temperature: float
@@ -49,6 +51,8 @@ class Robin:
 
     def __post_init__(self) -> None:
         _require_finite_real(self.ambient_temperature, "ambient_temperature")
+        if self.ambient_temperature < 0:
+            raise ValueError("ambient_temperature не может быть ниже 0 K")
         _require_finite_real(self.heat_transfer_coefficient, "heat_transfer_coefficient")
         if self.heat_transfer_coefficient <= 0:
             raise ValueError("heat_transfer_coefficient должен быть больше нуля")
