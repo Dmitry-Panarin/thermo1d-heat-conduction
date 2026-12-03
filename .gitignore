@@ -1,5 +1,15 @@
 /env/
 /karpathy-upstream/
+/AGENTS.md
+/TEST_PLAN.md
+/Pland.md
+/.agents/
+/.codex/
+/AGENTS.md
+/TEST_PLAN.md
+/Pland.md
+/.agents/
+/.codex/
 __pycache__/
 *.py[cod]
 .pytest_cache/
