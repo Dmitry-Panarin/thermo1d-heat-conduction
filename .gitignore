@@ -1,0 +1,5 @@
+/env/
+/karpathy-upstream/
+__pycache__/
+*.py[cod]
+.pytest_cache/
