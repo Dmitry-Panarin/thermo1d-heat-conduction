@@ -2,10 +2,7 @@
 
 from math import isfinite
 
-import numpy as np
-
 from thermo1d.boundary_conditions import Dirichlet, Neumann, Robin
-from thermo1d.models import Wall
 from thermo1d.problems import SteadyStateProblem
 from thermo1d.solutions import SteadyStateSolution
 
@@ -34,23 +31,38 @@ class SteadyStateSolver:
             )
 
         t_left = float(left.temperature)
+        right_endpoint = None
+        driving_difference = 0.0
         if isinstance(right, Dirichlet):
-            heat_flux = (t_left - float(right.temperature)) / self._wall_resistance(wall)
+            right_endpoint = float(right.temperature)
+            driving_difference = t_left - right_endpoint
+            heat_flux = driving_difference / wall.thermal_resistance
         elif isinstance(right, Neumann):
             heat_flux = float(right.heat_flux)
         elif isinstance(right, Robin):
             coefficient = float(right.heat_transfer_coefficient)
-            if coefficient <= 0:
-                raise ValueError("коэффициент теплоотдачи вне положительного диапазона float")
-            total_resistance = self._wall_resistance(wall) + 1.0 / coefficient
+            wall_resistance = wall.thermal_resistance
+            film_resistance = 1.0 / coefficient
+            total_resistance = wall_resistance + film_resistance
             if not isfinite(total_resistance):
                 raise ValueError("суммарное термическое сопротивление с теплоотдачей неконечно")
-            heat_flux = (t_left - float(right.ambient_temperature)) / total_resistance
+            ambient = float(right.ambient_temperature)
+            driving_difference = t_left - ambient
+            heat_flux = driving_difference / total_resistance
+            # Взвешенные температуры исключают вычитание близких величин у 0 K.
+            right_endpoint = (
+                t_left * (film_resistance / total_resistance)
+                + ambient * (wall_resistance / total_resistance)
+            )
+            if right_endpoint == 0 and heat_flux != 0:
+                raise ValueError("температура правой поверхности Robin округляется до нуля")
         else:
             raise NotImplementedError(f"условие {type(right).__name__} справа не поддерживается")
 
         if not isfinite(heat_flux):
             raise ValueError("рассчитанная плотность теплового потока не является конечной")
+        if heat_flux == 0 and driving_difference != 0:
+            raise ValueError("рассчитанная плотность теплового потока округляется до нуля")
 
         layer = wall.layers[0]
         solution = SteadyStateSolution(
@@ -58,16 +70,9 @@ class SteadyStateSolver:
             conductivity=layer.material.conductivity,
             t_left=t_left,
             heat_flux=heat_flux,
+            _right_endpoint=right_endpoint,
         )
         # Левую температуру проверяет конструктор. Для линейного поля
         # проверка правой поверхности охватывает оставшуюся границу диапазона.
-        _ = solution.t_right
+        _ = solution.temperature_drop
         return solution
-
-    @staticmethod
-    def _wall_resistance(wall: Wall) -> float:
-        with np.errstate(over="ignore", under="ignore", invalid="ignore"):
-            resistance = float(wall.thermal_resistance)
-        if not isfinite(resistance) or resistance <= 0:
-            raise ValueError("термическое сопротивление стенки должно быть конечным и положительным")
-        return resistance

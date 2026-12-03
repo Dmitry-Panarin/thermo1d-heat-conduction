@@ -1,6 +1,6 @@
 """Аналитическое температурное поле однородной стенки."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from math import isfinite
 from numbers import Integral, Real
 from typing import overload
@@ -17,6 +17,8 @@ def _finite_float(value: float, name: str) -> float:
         raise ValueError(f"{name} выходит за диапазон float") from error
     if not isfinite(number):
         raise ValueError(f"{name} должен быть конечным числом")
+    if number == 0 and value != 0:
+        raise ValueError(f"{name} округляется до нуля в диапазоне float")
     return number
 
 
@@ -32,6 +34,7 @@ class SteadyStateSolution:
     conductivity: float
     t_left: float
     heat_flux: float
+    _right_endpoint: float | None = field(default=None, kw_only=True, repr=False)
 
     def __post_init__(self) -> None:
         length = _finite_float(self.length, "length")
@@ -44,6 +47,10 @@ class SteadyStateSolution:
             raise ValueError("conductivity должен быть больше нуля")
         if t_left < 0:
             raise ValueError("t_left не может быть ниже 0 K")
+        if self._right_endpoint is not None:
+            t_right = _finite_float(self._right_endpoint, "t_right")
+            if t_right < 0:
+                raise ValueError("t_right не может быть ниже 0 K")
 
     @property
     def t_right(self) -> float:
@@ -56,13 +63,21 @@ class SteadyStateSolution:
         gradient = -float(self.heat_flux) / float(self.conductivity)
         if not isfinite(gradient):
             raise ValueError("переполнение при вычислении температурного градиента")
+        if gradient == 0 and self.heat_flux != 0:
+            raise ValueError("температурный градиент округляется до нуля")
         return gradient
 
     @property
     def temperature_drop(self) -> float:
         """Разность температур левой и правой поверхностей, К."""
-        # Разность двух конечных неотрицательных температур конечна.
-        return float(self.t_left) - self.t_right
+        _ = self.t_right  # Проверить физическую допустимость профиля.
+        gradient = self.temperature_gradient
+        drop = -gradient * float(self.length)
+        if not isfinite(drop):
+            raise ValueError("переполнение при вычислении перепада температуры")
+        if drop == 0 and gradient != 0:
+            raise ValueError("перепад температуры округляется до нуля")
+        return drop
 
     @overload
     def temperature_at(self, x: float) -> float: ...
@@ -86,7 +101,12 @@ class SteadyStateSolution:
 
         gradient = self.temperature_gradient
         with np.errstate(over="ignore", invalid="ignore"):
-            temperature = float(self.t_left) + gradient * coordinates
+            if self._right_endpoint is None or gradient == 0:
+                temperature = float(self.t_left) + gradient * coordinates
+            else:
+                # Интерполяция сохраняет значения на обеих поверхностях.
+                fraction = coordinates / float(self.length)
+                temperature = (1.0 - fraction) * float(self.t_left) + fraction * self._right_endpoint
         if not np.all(np.isfinite(temperature)):
             raise ValueError("рассчитанная температура стенки не является конечной")
         if np.any(temperature < 0):

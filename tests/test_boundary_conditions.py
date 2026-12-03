@@ -1,4 +1,5 @@
 from dataclasses import FrozenInstanceError
+from fractions import Fraction
 
 import pytest
 
@@ -121,3 +122,20 @@ def test_boundary_conditions_are_immutable(
 )
 def test_boundary_condition_union_membership(value: object, expected: bool) -> None:
     assert isinstance(value, BoundaryCondition) is expected
+
+
+@pytest.mark.parametrize("value", [10**400, Fraction(1, 10**400)])
+@pytest.mark.parametrize(
+    ("condition_type", "parameters", "field"),
+    [
+        (Dirichlet, {}, "temperature"),
+        (Neumann, {}, "heat_flux"),
+        (Robin, {"heat_transfer_coefficient": 10}, "ambient_temperature"),
+        (Robin, {"ambient_temperature": 293.15}, "heat_transfer_coefficient"),
+    ],
+)
+def test_boundary_conditions_reject_inputs_outside_float_range(
+    condition_type, parameters, field, value,
+):
+    with pytest.raises(ValueError, match=rf"{field}.*float"):
+        condition_type(**parameters, **{field: value})

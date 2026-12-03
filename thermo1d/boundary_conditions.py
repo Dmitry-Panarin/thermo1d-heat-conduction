@@ -8,8 +8,14 @@ from numbers import Real
 def _require_finite_real(value: float, name: str) -> None:
     if isinstance(value, bool) or not isinstance(value, Real):
         raise TypeError(f"{name} должен быть действительным числом")
-    if not isfinite(value):
+    try:
+        number = float(value)
+    except OverflowError as error:
+        raise ValueError(f"{name} выходит за диапазон float") from error
+    if not isfinite(number):
         raise ValueError(f"{name} должен быть конечным числом")
+    if number == 0 and value != 0:
+        raise ValueError(f"{name} округляется до нуля в диапазоне float")
 
 
 @dataclass(frozen=True)

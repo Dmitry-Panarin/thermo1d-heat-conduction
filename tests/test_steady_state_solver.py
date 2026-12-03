@@ -160,8 +160,8 @@ def test_accepts_absolute_zero_at_right_surface(wall, left_temperature, right):
 @pytest.mark.parametrize(
     ("length", "conductivity", "left", "right", "message"),
     [
-        (1e308, 1e-308, 300, Dirichlet(200), "сопротивление стенки"),
-        (1e-308, 1e308, 300, Dirichlet(200), "сопротивление стенки"),
+        (1e308, 1e-308, 300, Dirichlet(200), "сопротивление слоя"),
+        (1e-308, 1e308, 300, Dirichlet(200), "сопротивление слоя"),
         (1.0, 1.0, 300, Robin(200, 1e-308 / 10), "сопротивление с теплоотдачей"),
         (1e-308, 1.0, 300, Dirichlet(200), "плотность теплового потока"),
         (1.0, 1e-308, 300, Neumann(1e308), "градиента"),
@@ -190,3 +190,101 @@ def test_solver_is_reusable_and_preserves_input_objects(wall):
     assert problem.wall is wall and problem.left_bc is left and problem.right_bc is right
     assert wall == Wall((Layer(Material("Concrete", 1.5), 0.2),))
     assert left.temperature == 373.15 and right.heat_flux == 300
+
+
+def test_dirichlet_profile_preserves_exact_boundary_at_absolute_zero():
+    wall = Wall((Layer(Material("Test material", 0.04), 0.01),))
+    solution = SteadyStateSolver().solve(SteadyStateProblem(wall, Dirichlet(373.15), Dirichlet(0)))
+
+    assert solution.t_right == 0.0
+    assert solution.heat_flux == pytest.approx(1492.6)
+    x, temperature = solution.sample(3)
+    np.testing.assert_allclose(x, [0, 0.005, 0.01])
+    np.testing.assert_allclose(temperature, [373.15, 186.575, 0], atol=0)
+
+
+def test_robin_endpoint_remains_positive_with_very_strong_cooling_to_absolute_zero():
+    wall = Wall((Layer(Material("Test material", 0.04), 0.01),))
+    solution = SteadyStateSolver().solve(
+        SteadyStateProblem(wall, Dirichlet(373.15), Robin(0, 1e308))
+    )
+
+    assert solution.t_right == pytest.approx(1.4926e-305, rel=1e-12, abs=0)
+    assert solution.t_right * 1e308 == pytest.approx(solution.heat_flux)
+
+
+def test_rejects_temperature_one_ulp_below_absolute_zero():
+    wall = Wall((Layer(Material("Test material", 1.0), 1.0),))
+    problem = SteadyStateProblem(wall, Dirichlet(40), Neumann(float(np.nextafter(40.0, np.inf))))
+
+    with pytest.raises(ValueError, match="ниже 0 K"):
+        SteadyStateSolver().solve(problem)
+
+
+@pytest.mark.parametrize(
+    ("length", "conductivity", "left", "right", "message"),
+    [
+        (1e308, 1, 1e-308, Dirichlet(0), "потока округляется до нуля"),
+        (1e308, 1, 1e-308, Robin(0, 1), "потока округляется до нуля"),
+        (1, 1, float.fromhex("0x0.0000000000001p-1022"), Robin(0, 10),
+         "температура правой поверхности Robin округляется до нуля"),
+        (1, 1e308, 300, Neumann(1e-308), "градиент округляется до нуля"),
+        (1e-308, 1, 300, Neumann(1e-308), "перепад температуры округляется до нуля"),
+    ],
+)
+def test_solver_rejects_nonzero_derived_quantities_rounded_to_zero(
+    length, conductivity, left, right, message,
+):
+    wall = Wall((Layer(Material("Test material", conductivity), length),))
+
+    with pytest.raises(ValueError, match=message):
+        SteadyStateSolver().solve(SteadyStateProblem(wall, Dirichlet(left), right))
+
+
+def test_solver_preserves_representable_subnormal_flow_and_gradient():
+    smallest = float.fromhex("0x0.0000000000001p-1022")
+    wall = Wall((Layer(Material("Test material", 1.0), 1.0),))
+    solution = SteadyStateSolver().solve(SteadyStateProblem(wall, Dirichlet(0), Dirichlet(smallest)))
+
+    assert solution.heat_flux == -smallest
+    assert solution.temperature_gradient == solution.t_right == smallest
+    assert solution.temperature_drop == -smallest
+
+
+@pytest.mark.parametrize(
+    ("length", "conductivity", "expected_drop", "expected_gradient"),
+    [(0.2, 1.5, 40, -200), (0.4, 1.5, 80, -200), (0.2, 3.0, 20, -100)],
+)
+def test_neumann_scaling_with_thickness_and_conductivity(
+    length, conductivity, expected_drop, expected_gradient,
+):
+    wall = Wall((Layer(Material("Test material", conductivity), length),))
+    solution = SteadyStateSolver().solve(SteadyStateProblem(wall, Dirichlet(373.15), Neumann(300)))
+
+    assert solution.temperature_drop == pytest.approx(expected_drop)
+    assert solution.temperature_gradient == pytest.approx(expected_gradient)
+
+
+@pytest.mark.parametrize(("coefficient", "expected_flux"), [(5, 240), (15, 400)])
+def test_robin_flux_depends_on_heat_transfer_coefficient(wall, coefficient, expected_flux):
+    solution = SteadyStateSolver().solve(
+        SteadyStateProblem(wall, Dirichlet(373.15), Robin(293.15, coefficient))
+    )
+
+    assert solution.heat_flux == pytest.approx(expected_flux)
+    assert coefficient * (solution.t_right - 293.15) == pytest.approx(expected_flux)
+
+
+@pytest.mark.parametrize("left", [293.15, 373.15])
+@pytest.mark.parametrize("boundary_type", [Dirichlet, Robin])
+def test_maximum_principle_for_dirichlet_and_robin_profiles(wall, left, boundary_type):
+    reference = 373.15 if left == 293.15 else 293.15
+    right = Dirichlet(reference) if boundary_type is Dirichlet else Robin(reference, 10)
+    solution = SteadyStateSolver().solve(SteadyStateProblem(wall, Dirichlet(left), right))
+    _, temperature = solution.sample(17)
+
+    assert temperature[0] == left
+    assert np.all(temperature >= min(left, reference))
+    assert np.all(temperature <= max(left, reference))
+    if boundary_type is Dirichlet:
+        assert temperature[-1] == reference

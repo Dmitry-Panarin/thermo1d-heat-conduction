@@ -6,13 +6,14 @@ from numbers import Real
 
 
 def _require_positive_finite(value: float, name: str) -> None:
-    if (
-        isinstance(value, bool)
-        or not isinstance(value, Real)
-        or not isfinite(value)
-        or value <= 0
-    ):
+    if isinstance(value, bool) or not isinstance(value, Real):
         raise ValueError(f"{name} должен быть конечным положительным числом")
+    try:
+        number = float(value)
+    except OverflowError as error:
+        raise ValueError(f"{name} выходит за диапазон float") from error
+    if not isfinite(number) or number <= 0:
+        raise ValueError(f"{name} должен быть конечным положительным числом в диапазоне float")
 
 
 @dataclass(frozen=True)
@@ -43,7 +44,10 @@ class Layer:
     @property
     def thermal_resistance(self) -> float:
         """Термическое сопротивление слоя на единицу площади, м²·К/Вт."""
-        return self.thickness / self.material.conductivity
+        resistance = float(self.thickness) / float(self.material.conductivity)
+        if not isfinite(resistance) or resistance <= 0:
+            raise ValueError("термическое сопротивление слоя вне положительного диапазона float")
+        return resistance
 
 
 @dataclass(frozen=True)
@@ -63,9 +67,15 @@ class Wall:
     @property
     def total_thickness(self) -> float:
         """Суммарная толщина стенки, м."""
-        return sum(layer.thickness for layer in self.layers)
+        thickness = sum(float(layer.thickness) for layer in self.layers)
+        if not isfinite(thickness):
+            raise ValueError("суммарная толщина стенки выходит за диапазон float")
+        return thickness
 
     @property
     def thermal_resistance(self) -> float:
         """Суммарное термическое сопротивление на единицу площади, м²·К/Вт."""
-        return sum(layer.thermal_resistance for layer in self.layers)
+        resistance = sum(layer.thermal_resistance for layer in self.layers)
+        if not isfinite(resistance):
+            raise ValueError("термическое сопротивление стенки выходит за диапазон float")
+        return resistance

@@ -231,3 +231,11 @@ def test_solution_rejects_overflow_in_temperature_sum():
         _ = solution.temperature_drop
     with pytest.raises(ValueError, match="температура.*конечной"):
         solution.sample(2)
+
+
+@pytest.mark.parametrize("heat_flux", [1e-15, -1e-15])
+def test_small_drop_retains_sign_and_magnitude_even_when_surface_temperatures_round_equal(heat_flux):
+    solution = SteadyStateSolution(1.0, 1.0, 300.0, heat_flux)
+
+    assert solution.t_right == solution.t_left
+    assert solution.temperature_drop == pytest.approx(heat_flux, rel=1e-12, abs=0)

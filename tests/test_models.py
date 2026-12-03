@@ -1,4 +1,5 @@
 from dataclasses import FrozenInstanceError
+from fractions import Fraction
 
 import pytest
 
@@ -111,3 +112,34 @@ def test_models_are_immutable() -> None:
     ):
         with pytest.raises(FrozenInstanceError):
             setattr(model, attribute, None)
+
+
+@pytest.mark.parametrize("value", [10**400, Fraction(1, 10**400)])
+def test_models_reject_positive_parameters_outside_float_range(value):
+    with pytest.raises(ValueError, match="conductivity.*float"):
+        Material("Test material", value)
+    with pytest.raises(ValueError, match="thickness.*float"):
+        Layer(Material("Test material", 1), value)
+
+
+@pytest.mark.parametrize(("thickness", "conductivity"), [(1e308, 1e-308), (1e-308, 1e308)])
+def test_layer_rejects_unrepresentable_resistance(thickness, conductivity):
+    layer = Layer(Material("Test material", conductivity), thickness)
+
+    with pytest.raises(ValueError, match="сопротивление слоя"):
+        _ = layer.thermal_resistance
+
+
+@pytest.mark.parametrize(
+    ("property_name", "thickness", "conductivity", "message"),
+    [
+        ("total_thickness", 1e308, 1e308, "суммарная толщина"),
+        ("thermal_resistance", 1.0, 1e-308, "сопротивление стенки"),
+    ],
+)
+def test_wall_rejects_overflow_in_layer_sum(property_name, thickness, conductivity, message):
+    layer = Layer(Material("Test material", conductivity), thickness)
+    wall = Wall((layer, layer))
+
+    with pytest.raises(ValueError, match=message):
+        getattr(wall, property_name)
