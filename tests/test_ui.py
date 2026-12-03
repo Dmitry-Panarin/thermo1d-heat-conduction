@@ -186,6 +186,7 @@ def test_graph_preferences_and_error_state_survive_sequential_calculations(app, 
     monkeypatch.setattr(SteadyStateSolver, "solve", count_solve)
     app.button(key="calculate").click().run()
     app.selectbox(key="graph_unit").set_value("K")
+    app.slider(key="graph_width").set_value(650)
     app.number_input(key="graph_points").set_value(417).run()
     assert len(calls) == 1
 
@@ -197,6 +198,7 @@ def test_graph_preferences_and_error_state_survive_sequential_calculations(app, 
     assert _metrics(app)["Правая поверхность"] == "80 °C"
     assert app.selectbox(key="graph_unit").value == "K"
     assert app.number_input(key="graph_points").value == 417
+    assert app.slider(key="graph_width").value == 650
 
     app.number_input(key="thickness").set_value(0.4).run()
     assert not app.metric
@@ -225,6 +227,7 @@ def test_graph_preferences_and_error_state_survive_sequential_calculations(app, 
     assert _metrics(app)["Плотность теплового потока"] == "0 Вт/м²"
     assert app.selectbox(key="graph_unit").value == "K"
     assert app.number_input(key="graph_points").value == 417
+    assert app.slider(key="graph_width").value == 650
     assert len(calls) == 5
 
 
@@ -240,6 +243,7 @@ def test_download_is_png_bytes_and_figure_is_released(app, monkeypatch):
 
     def capture_image(data, **kwargs):
         captured["image"] = data
+        captured["width"] = kwargs["width"]
         return image(data, **kwargs)
 
     def capture_download(label, data, file_name, **kwargs):
@@ -256,5 +260,16 @@ def test_download_is_png_bytes_and_figure_is_released(app, monkeypatch):
     assert isinstance(png, bytes) and png.startswith(b"\x89PNG\r\n\x1a\n")
     assert (filename, mime) == ("temperature-profile.png", "image/png")
     assert captured["image"] == png
+    assert captured["width"] == 900
     figure, = captured["figures"]
     assert not figure.axes
+
+    def unexpected_solve(*args):
+        pytest.fail("Resizing the graph triggered the solver")
+
+    monkeypatch.setattr(SteadyStateSolver, "solve", unexpected_solve)
+    app.slider(key="graph_width").set_value(550).run()
+
+    assert not app.exception
+    assert captured["width"] == 550
+    assert captured["download"] == (png, filename, mime)

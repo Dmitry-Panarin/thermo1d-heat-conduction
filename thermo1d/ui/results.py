@@ -33,7 +33,7 @@ def render_results(solution: SteadyStateSolution, resistance: float, unit: str) 
         st.session_state["graph_unit"] = saved_unit
     if "graph_points" not in st.session_state:
         st.session_state["graph_points"] = saved_points
-    scale, points = st.columns(2)
+    scale, points, size = st.columns(3)
     graph_unit = scale.selectbox(
         "Шкала графика", tuple(TEMPERATURE_LABELS), index=None,
         format_func=TEMPERATURE_LABELS.__getitem__, key="graph_unit",
@@ -41,6 +41,11 @@ def render_results(solution: SteadyStateSolution, resistance: float, unit: str) 
     n_points = points.number_input(
         "Число точек графика", min_value=2, max_value=2000, value=None, key="graph_points",
     )
+    width = size.slider(
+        "Ширина графика, px", min_value=400, max_value=1400, step=50,
+        value=st.session_state.get("saved_graph_width", 900), key="graph_width",
+    )
+    st.session_state["saved_graph_width"] = width
     graph_unit = graph_unit if graph_unit is not None else saved_unit
     n_points = n_points if n_points is not None else saved_points
     st.session_state["graph_preferences"] = (graph_unit, n_points)
@@ -53,7 +58,7 @@ def render_results(solution: SteadyStateSolution, resistance: float, unit: str) 
     finally:
         plt.close(figure)
         figure.clear()
-    st.image(chart_png, width="stretch", alt="Температурный профиль стенки")
+    st.image(chart_png, width=width, alt="Температурный профиль стенки")
     st.download_button(
         "Скачать график в PNG", chart_png, "temperature-profile.png",
         mime="image/png", on_click="ignore",

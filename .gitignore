@@ -10,3 +10,5 @@
 __pycache__/
 *.py[cod]
 .pytest_cache/
+/figures/**/*.png
+/temperature-profile.png
