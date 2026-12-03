@@ -30,7 +30,10 @@ def _convert_temperature(
     if np.any(values < minimum):
         raise ValueError("temperature ниже абсолютного нуля")
 
-    converted = values + offset
+    with np.errstate(over="ignore", invalid="ignore"):
+        converted = values + offset
+    if not np.all(np.isfinite(converted)):
+        raise ValueError("результат преобразования температуры не является конечным")
     if is_array:
         return np.asarray(converted)
     return float(converted)

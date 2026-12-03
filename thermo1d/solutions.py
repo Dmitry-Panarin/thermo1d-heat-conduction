@@ -53,11 +53,15 @@ class SteadyStateSolution:
     @property
     def temperature_gradient(self) -> float:
         """Производная температуры вдоль оси x, К/м."""
-        return -float(self.heat_flux) / float(self.conductivity)
+        gradient = -float(self.heat_flux) / float(self.conductivity)
+        if not isfinite(gradient):
+            raise ValueError("переполнение при вычислении температурного градиента")
+        return gradient
 
     @property
     def temperature_drop(self) -> float:
         """Разность температур левой и правой поверхностей, К."""
+        # Разность двух конечных неотрицательных температур конечна.
         return float(self.t_left) - self.t_right
 
     @overload
@@ -80,7 +84,11 @@ class SteadyStateSolution:
         if np.any(coordinates < 0) or np.any(coordinates > float(self.length)):
             raise ValueError("координаты x должны лежать в пределах стенки [0, length]")
 
-        temperature = float(self.t_left) + self.temperature_gradient * coordinates
+        gradient = self.temperature_gradient
+        with np.errstate(over="ignore", invalid="ignore"):
+            temperature = float(self.t_left) + gradient * coordinates
+        if not np.all(np.isfinite(temperature)):
+            raise ValueError("рассчитанная температура стенки не является конечной")
         if np.any(temperature < 0):
             raise ValueError("рассчитанная температура стенки ниже 0 K")
         if isinstance(x, np.ndarray):

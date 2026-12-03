@@ -73,3 +73,13 @@ def test_zero_dimensional_array_remains_an_array():
     assert isinstance(converted, np.ndarray)
     assert converted.shape == ()
     assert converted.item() == pytest.approx(273.15)
+
+
+@pytest.mark.parametrize("convert", [celsius_to_kelvin, kelvin_to_celsius])
+def test_conversion_remains_finite_at_float_limit(convert):
+    maximum = np.finfo(np.float64).max
+
+    assert np.isfinite(convert(maximum))
+    assert np.isfinite(convert(np.array([0.0, maximum]))).all()
+    with pytest.raises(ValueError, match="диапазон float"):
+        convert(10**400)

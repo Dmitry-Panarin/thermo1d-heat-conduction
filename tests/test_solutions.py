@@ -199,3 +199,35 @@ def test_solution_rejects_a_sample_below_absolute_zero():
     assert solution.temperature_at(0) == 39.0
     with pytest.raises(ValueError, match="ниже 0 K"):
         solution.sample()
+
+
+def test_solution_rejects_overflowing_gradient_before_evaluating_at_zero():
+    solution = SteadyStateSolution(1.0, 1e-308, 300.0, 1e308)
+
+    with pytest.raises(ValueError, match="градиента"):
+        _ = solution.temperature_gradient
+    with pytest.raises(ValueError, match="градиента"):
+        solution.temperature_at(0.0)
+    with pytest.raises(ValueError, match="градиента"):
+        solution.temperature_at(np.array([0.0, 0.5]))
+
+
+@pytest.mark.parametrize("heat_flux", [1e308, -1e308])
+def test_solution_rejects_overflow_in_temperature_product(heat_flux):
+    solution = SteadyStateSolution(2.0, 1.0, 300.0, heat_flux)
+
+    assert solution.temperature_at(0.0) == 300.0
+    with pytest.raises(ValueError, match="температура.*конечной"):
+        solution.temperature_at(np.array([0.0, 2.0]))
+
+
+def test_solution_rejects_overflow_in_temperature_sum():
+    solution = SteadyStateSolution(1.0, 1.0, 1e308, -1e308)
+
+    assert solution.temperature_at(0.0) == 1e308
+    with pytest.raises(ValueError, match="температура.*конечной"):
+        _ = solution.t_right
+    with pytest.raises(ValueError, match="температура.*конечной"):
+        _ = solution.temperature_drop
+    with pytest.raises(ValueError, match="температура.*конечной"):
+        solution.sample(2)

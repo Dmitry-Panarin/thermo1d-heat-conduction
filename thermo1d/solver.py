@@ -1,57 +1,73 @@
 """Аналитические решения задач одномерной теплопроводности."""
 
-from numbers import Integral, Real
+from math import isfinite
 
 import numpy as np
-from numpy.typing import NDArray
+
+from thermo1d.boundary_conditions import Dirichlet, Neumann, Robin
+from thermo1d.models import Wall
+from thermo1d.problems import SteadyStateProblem
+from thermo1d.solutions import SteadyStateSolution
 
 
-def solve_steady_wall(
-    length: float,
-    conductivity: float,
-    t_left: float,
-    heat_flux: float,
-    n_points: int = 100,
-) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
-    """Рассчитать стационарный профиль температуры в однородной стенке.
+class SteadyStateSolver:
+    """Аналитический решатель стационарной теплопроводности в однослойной стенке."""
 
-    length — толщина стенки в м, conductivity — постоянная теплопроводность
-    в Вт/(м·К), t_left — абсолютная температура при x = 0 в K. Положительный heat_flux
-    (Вт/м²) направлен вдоль оси x. Внутренние источники теплоты отсутствуют.
+    def solve(self, problem: SteadyStateProblem) -> SteadyStateSolution:
+        """Решить задачу DD, DN или DR и вернуть аналитическое решение в СИ.
 
-    Возвращает (x, temperature) в м и K, включая обе поверхности.
-    Входная и выходная шкала температур изменена с °C на K.
-    При недопустимых параметрах или профиле ниже 0 K выдаёт ValueError.
-    """
-    parameters = {
-        "length": length,
-        "conductivity": conductivity,
-        "t_left": t_left,
-        "heat_flux": heat_flux,
-    }
-    for name, value in parameters.items():
-        if (
-            isinstance(value, bool)
-            or not isinstance(value, Real)
-            or not np.isfinite(float(value))
-        ):
-            raise ValueError(f"{name} должен быть конечным действительным числом")
+        Абсолютные температуры задаются в K, плотность потока в Вт/м²
+        направлена вдоль глобальной оси x. Решение не зависит от сетки.
+        """
+        if not isinstance(problem, SteadyStateProblem):
+            raise TypeError("problem должен быть экземпляром SteadyStateProblem")
+        wall = problem.wall
+        if len(wall.layers) != 1:
+            raise NotImplementedError("решатель поддерживает только однослойную стенку")
 
-    if length <= 0:
-        raise ValueError("length должен быть больше нуля")
-    if conductivity <= 0:
-        raise ValueError("conductivity должен быть больше нуля")
-    if t_left < 0:
-        raise ValueError("t_left не может быть ниже 0 K")
-    if (
-        isinstance(n_points, bool)
-        or not isinstance(n_points, Integral)
-        or n_points < 2
-    ):
-        raise ValueError("n_points должен быть целым числом не меньше двух")
+        left = problem.left_bc
+        right = problem.right_bc
+        if not isinstance(left, Dirichlet):
+            raise NotImplementedError(
+                f"условия {type(left).__name__}–{type(right).__name__} не поддерживаются; "
+                "слева требуется Dirichlet"
+            )
 
-    x = np.linspace(0.0, float(length), num=int(n_points), dtype=np.float64)
-    temperature = float(t_left) - (float(heat_flux) / float(conductivity)) * x
-    if np.any(temperature < 0):
-        raise ValueError("рассчитанная температура стенки ниже 0 K")
-    return x, temperature
+        t_left = float(left.temperature)
+        if isinstance(right, Dirichlet):
+            heat_flux = (t_left - float(right.temperature)) / self._wall_resistance(wall)
+        elif isinstance(right, Neumann):
+            heat_flux = float(right.heat_flux)
+        elif isinstance(right, Robin):
+            coefficient = float(right.heat_transfer_coefficient)
+            if coefficient <= 0:
+                raise ValueError("коэффициент теплоотдачи вне положительного диапазона float")
+            total_resistance = self._wall_resistance(wall) + 1.0 / coefficient
+            if not isfinite(total_resistance):
+                raise ValueError("суммарное термическое сопротивление с теплоотдачей неконечно")
+            heat_flux = (t_left - float(right.ambient_temperature)) / total_resistance
+        else:
+            raise NotImplementedError(f"условие {type(right).__name__} справа не поддерживается")
+
+        if not isfinite(heat_flux):
+            raise ValueError("рассчитанная плотность теплового потока не является конечной")
+
+        layer = wall.layers[0]
+        solution = SteadyStateSolution(
+            length=layer.thickness,
+            conductivity=layer.material.conductivity,
+            t_left=t_left,
+            heat_flux=heat_flux,
+        )
+        # Левую температуру проверяет конструктор. Для линейного поля
+        # проверка правой поверхности охватывает оставшуюся границу диапазона.
+        _ = solution.t_right
+        return solution
+
+    @staticmethod
+    def _wall_resistance(wall: Wall) -> float:
+        with np.errstate(over="ignore", under="ignore", invalid="ignore"):
+            resistance = float(wall.thermal_resistance)
+        if not isfinite(resistance) or resistance <= 0:
+            raise ValueError("термическое сопротивление стенки должно быть конечным и положительным")
+        return resistance
