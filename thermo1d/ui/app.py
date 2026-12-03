@@ -25,25 +25,32 @@ def run() -> None:
             problem, input_error = None, str(error)
         calculate = st.button("Рассчитать", key="calculate", type="primary")
 
-    if calculate:
-        st.session_state["calculation_error"] = input_error
-        if problem is not None:
-            try:
-                solution = SteadyStateSolver().solve(problem)
-                resistance = problem.wall.thermal_resistance
-            except (ValueError, TypeError, NotImplementedError) as error:
-                st.session_state["calculation_error"] = str(error)
-            else:
-                st.session_state["last_calculation"] = (problem, solution, resistance)
+    failed = st.session_state.get("failed_calculation")
+    if failed is not None and failed[0] != problem:
+        st.session_state.pop("failed_calculation")
+        failed = None
+
+    if calculate and problem is not None:
+        try:
+            solution = SteadyStateSolver().solve(problem)
+            resistance = problem.wall.thermal_resistance
+        except (ValueError, TypeError, NotImplementedError) as error:
+            failed = (problem, str(error))
+            st.session_state["failed_calculation"] = failed
+        else:
+            st.session_state["last_calculation"] = (problem, solution, resistance)
+            st.session_state.pop("failed_calculation", None)
+            failed = None
 
     last = st.session_state.get("last_calculation")
-    error = st.session_state.get("calculation_error")
-    if error:
-        st.error(f"Не удалось выполнить расчёт. {error}")
+    if input_error:
+        st.error(f"Проверьте исходные данные. {input_error}")
+    elif failed is not None:
+        st.error(f"Не удалось выполнить расчёт. {failed[1]}")
     if last is None:
-        if not error:
+        if not input_error and failed is None:
             st.info("Задайте параметры стенки и нажмите «Рассчитать».")
-    elif problem != last[0] or error:
+    elif problem != last[0] or failed is not None:
         st.info("Результаты предыдущего расчёта скрыты. Нажмите «Рассчитать».")
     else:
         _, solution, resistance = last

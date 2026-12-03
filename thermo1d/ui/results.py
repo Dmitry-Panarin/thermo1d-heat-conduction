@@ -28,23 +28,33 @@ def render_results(solution: SteadyStateSolution, resistance: float, unit: str) 
     center.metric("Температурный перепад", f"{solution.temperature_drop:.8g} K")
     right.metric("Термическое сопротивление стенки", f"{resistance:.8g} м²·К/Вт")
 
+    saved_unit, saved_points = st.session_state.get("graph_preferences", ("C", 100))
+    if "graph_unit" not in st.session_state:
+        st.session_state["graph_unit"] = saved_unit
+    if "graph_points" not in st.session_state:
+        st.session_state["graph_points"] = saved_points
     scale, points = st.columns(2)
     graph_unit = scale.selectbox(
-        "Шкала графика", tuple(TEMPERATURE_LABELS),
+        "Шкала графика", tuple(TEMPERATURE_LABELS), index=None,
         format_func=TEMPERATURE_LABELS.__getitem__, key="graph_unit",
     )
     n_points = points.number_input(
-        "Число точек графика", min_value=2, max_value=2000, value=100, key="graph_points",
+        "Число точек графика", min_value=2, max_value=2000, value=None, key="graph_points",
     )
+    graph_unit = graph_unit if graph_unit is not None else saved_unit
+    n_points = n_points if n_points is not None else saved_points
+    st.session_state["graph_preferences"] = (graph_unit, n_points)
+
     figure, _ = plot_temperature(solution, n_points, graph_unit)
     try:
         with BytesIO() as png:
-            figure.savefig(png, format="png")
-            st.pyplot(figure)
-            st.download_button(
-                "Скачать график в PNG", png.getvalue(), "temperature-profile.png",
-                mime="image/png", on_click="ignore",
-            )
+            figure.savefig(png, format="png", bbox_inches="tight", dpi=200)
+            chart_png = png.getvalue()
     finally:
         plt.close(figure)
         figure.clear()
+    st.image(chart_png, width="stretch", alt="Температурный профиль стенки")
+    st.download_button(
+        "Скачать график в PNG", chart_png, "temperature-profile.png",
+        mime="image/png", on_click="ignore",
+    )

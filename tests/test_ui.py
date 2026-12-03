@@ -2,6 +2,7 @@ from pathlib import Path
 
 import pytest
 import streamlit as st
+from matplotlib.figure import Figure
 from streamlit.testing.v1 import AppTest
 
 from thermo1d.solver import SteadyStateSolver
@@ -44,6 +45,29 @@ def test_only_selected_boundary_fields_are_visible(app, boundary, fields):
     assert not app.exception
     visible = {widget.key for widget in app.sidebar.number_input}
     assert visible == fields | {"left_temperature_C", "conductivity", "thickness"}
+
+
+@pytest.mark.parametrize(
+    ("start", "temporary", "values"),
+    [
+        ("Neumann", "Robin", {"heat_flux": -145.0}),
+        ("Robin", "Dirichlet", {"ambient_temperature_C": 32.5, "heat_transfer_coefficient": 17.0}),
+        ("Dirichlet", "Neumann", {"right_temperature_C": 42.5}),
+    ],
+)
+def test_hidden_right_boundary_inputs_retain_user_values(app, start, temporary, values):
+    app.selectbox(key="right_boundary").set_value(start).run()
+    for key, value in values.items():
+        app.number_input(key=key).set_value(value)
+    app.run()
+    app.selectbox(key="right_boundary").set_value(temporary).run()
+    assert not (values.keys() & {widget.key for widget in app.number_input})
+
+    app.selectbox(key="right_boundary").set_value(start).run()
+
+    assert not app.exception
+    for key, value in values.items():
+        assert app.number_input(key=key).value == pytest.approx(value)
 
 
 @pytest.mark.parametrize(
@@ -151,20 +175,79 @@ def test_changed_problem_requires_new_calculation(app):
     assert _metrics(app)["Плотность теплового потока"] == "-300 Вт/м²"
 
 
+def test_graph_preferences_and_error_state_survive_sequential_calculations(app, monkeypatch):
+    solve = SteadyStateSolver.solve
+    calls = []
+
+    def count_solve(solver, problem):
+        calls.append(problem)
+        return solve(solver, problem)
+
+    monkeypatch.setattr(SteadyStateSolver, "solve", count_solve)
+    app.button(key="calculate").click().run()
+    app.selectbox(key="graph_unit").set_value("K")
+    app.number_input(key="graph_points").set_value(417).run()
+    assert len(calls) == 1
+
+    app.text_input(key="material_name").set_value("Brick")
+    app.number_input(key="conductivity").set_value(3.0).run()
+    assert not app.metric
+    app.button(key="calculate").click().run()
+    assert calls[-1].wall.layers[0].material.name == "Brick"
+    assert _metrics(app)["Правая поверхность"] == "80 °C"
+    assert app.selectbox(key="graph_unit").value == "K"
+    assert app.number_input(key="graph_points").value == 417
+
+    app.number_input(key="thickness").set_value(0.4).run()
+    assert not app.metric
+    app.button(key="calculate").click().run()
+    assert _metrics(app)["Правая поверхность"] == "60 °C"
+
+    app.number_input(key="heat_flux").set_value(4000.0).run()
+    app.button(key="calculate").click().run()
+    assert not app.metric and "ниже 0 K" in app.error[0].value
+    assert app.session_state["graph_preferences"] == ("K", 417)
+    app.selectbox(key="temperature_unit").set_value("K").run()
+    assert "ниже 0 K" in app.error[0].value and len(calls) == 4
+
+    app.number_input(key="thickness").set_value(-0.4).run()
+    assert len(app.error) == 1
+    assert app.error[0].value.startswith("Проверьте исходные данные.")
+    assert "ниже 0 K" not in app.error[0].value
+    app.number_input(key="thickness").set_value(0.4)
+    app.number_input(key="heat_flux").set_value(0.0).run()
+    assert not app.error and not app.metric
+    assert len(calls) == 4
+    app.button(key="calculate").click().run()
+
+    assert not app.exception and not app.error
+    assert _metrics(app)["Правая поверхность"] == "373.15 K"
+    assert _metrics(app)["Плотность теплового потока"] == "0 Вт/м²"
+    assert app.selectbox(key="graph_unit").value == "K"
+    assert app.number_input(key="graph_points").value == 417
+    assert len(calls) == 5
+
+
 def test_download_is_png_bytes_and_figure_is_released(app, monkeypatch):
-    captured = {}
-    render_figure = st.pyplot
+    captured = {"figures": []}
+    save_figure = Figure.savefig
+    image = st.image
     download = st.download_button
 
-    def capture_figure(figure):
-        captured["figure"] = figure
-        return render_figure(figure)
+    def capture_figure(figure, *args, **kwargs):
+        captured["figures"].append(figure)
+        return save_figure(figure, *args, **kwargs)
+
+    def capture_image(data, **kwargs):
+        captured["image"] = data
+        return image(data, **kwargs)
 
     def capture_download(label, data, file_name, **kwargs):
         captured["download"] = (data, file_name, kwargs["mime"])
         return download(label, data, file_name, **kwargs)
 
-    monkeypatch.setattr(st, "pyplot", capture_figure)
+    monkeypatch.setattr(Figure, "savefig", capture_figure)
+    monkeypatch.setattr(st, "image", capture_image)
     monkeypatch.setattr(st, "download_button", capture_download)
     app.button(key="calculate").click().run()
 
@@ -172,4 +255,6 @@ def test_download_is_png_bytes_and_figure_is_released(app, monkeypatch):
     png, filename, mime = captured["download"]
     assert isinstance(png, bytes) and png.startswith(b"\x89PNG\r\n\x1a\n")
     assert (filename, mime) == ("temperature-profile.png", "image/png")
-    assert not captured["figure"].axes
+    assert captured["image"] == png
+    figure, = captured["figures"]
+    assert not figure.axes
